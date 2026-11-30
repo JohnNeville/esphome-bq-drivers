@@ -96,10 +96,10 @@ void BQ25798Component::setup() {
   }
 
   if (!std::isnan(this->lifepo4_min_sys_v_)) {
-    this->min_sys_pref_ = global_preferences->make_preference<float>(fnv1_hash("bq25798_min_sys") ^ this->address_, true);
-    float saved = NAN;
+    this->min_sys_pref_ = global_preferences->make_preference<ChosenMinSys>(fnv1_hash("bq25798_min_sys") ^ this->address_, true);
+    ChosenMinSys saved;
     if (this->min_sys_pref_.load(&saved))
-      this->chosen_min_sys_v_ = saved;
+      this->chosen_min_sys_ = saved;
   }
   this->configure_defaults_();
   this->configure_adc_();
@@ -188,12 +188,12 @@ void BQ25798Component::apply_battery_settings_() {
       this->charge_current_number_->publish_state(this->default_charge_current_);
   }
 
-  // The minimum system voltage, only on a board that configures a LiFePO4 value. The owner's own value wins; otherwise
-  // LiFePO4 gets the configured one and every other chemistry the charger's 3.5 V per cell, so a change of chemistry
-  // does not leave the LiFePO4 value behind.
+  // The minimum system voltage, only on a board that configures a LiFePO4 value. The owner's own value wins while the
+  // chemistry is the one it was chosen for; otherwise LiFePO4 gets the configured value and every other chemistry the
+  // charger's 3.5 V per cell, so a change of chemistry does not leave a value behind.
   if (!std::isnan(this->lifepo4_min_sys_v_)) {
-    const bool chosen = !std::isnan(this->chosen_min_sys_v_);
-    const float target = chosen ? this->chosen_min_sys_v_
+    const bool chosen = !std::isnan(this->chosen_min_sys_.voltage_v) && this->chosen_min_sys_.lifepo4 == this->lifepo4_;
+    const float target = chosen ? this->chosen_min_sys_.voltage_v
                                 : (this->lifepo4_ ? this->lifepo4_min_sys_v_ : this->min_sys_voltage_ceiling());
     if (this->set_min_sys_voltage(target)) {
       const float applied = std::min(target, this->min_sys_voltage_ceiling());
@@ -553,8 +553,9 @@ bool BQ25798Component::choose_min_sys_voltage(float voltage_v) {
   if (!this->set_min_sys_voltage(voltage_v))
     return false;
   if (!std::isnan(this->lifepo4_min_sys_v_)) {
-    this->chosen_min_sys_v_ = std::min(voltage_v, this->min_sys_voltage_ceiling());
-    this->min_sys_pref_.save(&this->chosen_min_sys_v_);
+    this->chosen_min_sys_.voltage_v = std::min(voltage_v, this->min_sys_voltage_ceiling());
+    this->chosen_min_sys_.lifepo4 = this->lifepo4_;
+    this->min_sys_pref_.save(&this->chosen_min_sys_);
   }
   return true;
 }

@@ -585,7 +585,7 @@ CONFIG_SCHEMA = cv.All(
             # The minimum system voltage for a LiFePO4 pack (whole pack, not per cell). The charger's 3.5 V per cell
             # default is above a LiFePO4 pack for much of its range, and MPPT cannot run below it. Written with the other
             # battery settings; the other chemistries get 3.5 V per cell. A value set from the number entity is kept in
-            # flash and used instead. Left out, the charger's register is not touched.
+            # flash and used instead while the chemistry stays the same. Left out, the charger's register is not touched.
             cv.Optional(CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE): cv.All(cv.voltage, cv.Range(min=2.5)),
             # max_value is filled in by _validate_min_system_voltage from the cell count.
             cv.Optional(CONF_MIN_SYSTEM_VOLTAGE): _number(

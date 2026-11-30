@@ -419,7 +419,11 @@ class BQ25798Component : public PollingComponent, public i2c::I2CDevice {
   uint16_t battery_capacity_{0};
   uint16_t termination_override_ma_{0};  // 0 = automatic (LiFePO4 minimum, otherwise C/10)
   float lifepo4_min_sys_v_{NAN};
-  float chosen_min_sys_v_{NAN};
+  // The owner's value and the chemistry class it was chosen for: it does not carry over to another chemistry.
+  struct ChosenMinSys {
+    float voltage_v{NAN};
+    bool lifepo4{false};
+  } chosen_min_sys_;
   ESPPreferenceObject min_sys_pref_;
   bool lifepo4_{false};  // LiFePO4 cells terminate at the minimum current so the gauge's taper threshold is reached first
   uint8_t cell_count_{1};
