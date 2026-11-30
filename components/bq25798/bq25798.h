@@ -14,6 +14,8 @@
 #include "esphome/components/button/button.h"
 #include "esphome/components/select/select.h"
 #include "esphome/core/log.h"
+#include "esphome/core/helpers.h"
+#include "esphome/core/preferences.h"
 
 namespace esphome {
 namespace bq25798 {
@@ -303,6 +305,10 @@ class BQ25798Component : public PollingComponent, public i2c::I2CDevice {
   bool set_input_current(float current_ma);
   bool set_vindpm(float voltage_v);
   bool set_min_sys_voltage(float voltage_v);
+  void set_lifepo4_min_system_voltage(float voltage_v) { lifepo4_min_sys_v_ = voltage_v; }
+  // A value chosen by the owner (the number entity): applied, and kept in flash when a LiFePO4 default is configured, so
+  // that applying the battery settings again does not put the default back.
+  bool choose_min_sys_voltage(float voltage_v);
   float min_sys_voltage_ceiling() const { return VSYSMIN_PER_CELL_MAX_V * this->cell_count_; }
   bool set_voc_ratio(size_t index);
   bool set_voc_delay(size_t index);
@@ -412,6 +418,9 @@ class BQ25798Component : public PollingComponent, public i2c::I2CDevice {
 
   uint16_t battery_capacity_{0};
   uint16_t termination_override_ma_{0};  // 0 = automatic (LiFePO4 minimum, otherwise C/10)
+  float lifepo4_min_sys_v_{NAN};
+  float chosen_min_sys_v_{NAN};
+  ESPPreferenceObject min_sys_pref_;
   bool lifepo4_{false};  // LiFePO4 cells terminate at the minimum current so the gauge's taper threshold is reached first
   uint8_t cell_count_{1};
   uint16_t max_charge_current_{ICHG_MAX_MA};
@@ -594,7 +603,7 @@ class BQ25798MinSysVoltageNumber : public BQ25798Child<number::Number> {
   void control(float value) override {
     // set_min_sys_voltage() limits the value, so publish what was applied and not what was asked for.
     const float applied = std::min(value, this->parent_->min_sys_voltage_ceiling());
-    if (this->parent_->set_min_sys_voltage(value))
+    if (this->parent_->choose_min_sys_voltage(value))
       this->publish_state(applied);
   }
 };

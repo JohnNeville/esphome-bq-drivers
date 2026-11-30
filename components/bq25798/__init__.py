@@ -116,6 +116,7 @@ CONF_CHARGE_VOLTAGE = "charge_voltage"
 CONF_INPUT_CURRENT_LIMIT = "input_current_limit"
 CONF_VINDPM = "vindpm"
 CONF_MIN_SYSTEM_VOLTAGE = "min_system_voltage"
+CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE = "lifepo4_min_system_voltage"
 
 # Buttons
 CONF_SHIP_MODE = "ship_mode"
@@ -357,6 +358,11 @@ def _validate_min_system_voltage(config):
     through the battery FET in linear mode, which is heat. The driver limits it to 3.5 V per cell (the charger's own
     default for one cell), so the slider stops there and a larger max_value is refused."""
     ceiling = 3.5 * config[CONF_CELL_COUNT]
+    lifepo4 = config.get(CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE)
+    if lifepo4 is not None and lifepo4 > ceiling:
+        raise cv.Invalid(
+            f"'{CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE}' cannot be above {ceiling} V for {config[CONF_CELL_COUNT]} cell(s)"
+        )
     entry = config.get(CONF_MIN_SYSTEM_VOLTAGE)
     if entry is None:
         return config
@@ -576,6 +582,11 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_VINDPM): _number(
                 BQ25798VindpmNumber, UNIT_VOLT, 3.6, 22.0, 0.1
             ),
+            # The minimum system voltage for a LiFePO4 pack (whole pack, not per cell). The charger's 3.5 V per cell
+            # default is above a LiFePO4 pack for much of its range, and MPPT cannot run below it. Written with the other
+            # battery settings; the other chemistries get 3.5 V per cell. A value set from the number entity is kept in
+            # flash and used instead. Left out, the charger's register is not touched.
+            cv.Optional(CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE): cv.All(cv.voltage, cv.Range(min=2.5)),
             # max_value is filled in by _validate_min_system_voltage from the cell count.
             cv.Optional(CONF_MIN_SYSTEM_VOLTAGE): _number(
                 BQ25798MinSysVoltageNumber, UNIT_VOLT, 2.5, None, 0.25
@@ -740,6 +751,8 @@ async def to_code(config):
     if CONF_MAX_CHARGE_TEMPERATURE in config:
         cg.add(var.set_max_charge_temperature(config[CONF_MAX_CHARGE_TEMPERATURE]))
     cg.add(var.set_auto_input_detection(config[CONF_AUTO_INPUT_DETECTION]))
+    if CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE in config:
+        cg.add(var.set_lifepo4_min_system_voltage(config[CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE]))
     cg.add(var.set_adc_off_before_sleep(config[CONF_ADC_OFF_BEFORE_SLEEP]))
 
     if CONF_TS_RESISTOR_UPPER in config:

@@ -95,6 +95,12 @@ void BQ25798Component::setup() {
     ESP_LOGW(TAG, "Unexpected part number %u in REG48 (0x%02X) - continuing anyway", part_number, part_info);
   }
 
+  if (!std::isnan(this->lifepo4_min_sys_v_)) {
+    this->min_sys_pref_ = global_preferences->make_preference<float>(fnv1_hash("bq25798_min_sys") ^ this->address_, true);
+    float saved = NAN;
+    if (this->min_sys_pref_.load(&saved))
+      this->chosen_min_sys_v_ = saved;
+  }
   this->configure_defaults_();
   this->configure_adc_();
   this->publish_control_states_();
@@ -180,6 +186,22 @@ void BQ25798Component::apply_battery_settings_() {
     this->set_charge_current(this->default_charge_current_);
     if (this->charge_current_number_ != nullptr)
       this->charge_current_number_->publish_state(this->default_charge_current_);
+  }
+
+  // The minimum system voltage, only on a board that configures a LiFePO4 value. The owner's own value wins; otherwise
+  // LiFePO4 gets the configured one and every other chemistry the charger's 3.5 V per cell, so a change of chemistry
+  // does not leave the LiFePO4 value behind.
+  if (!std::isnan(this->lifepo4_min_sys_v_)) {
+    const bool chosen = !std::isnan(this->chosen_min_sys_v_);
+    const float target = chosen ? this->chosen_min_sys_v_
+                                : (this->lifepo4_ ? this->lifepo4_min_sys_v_ : this->min_sys_voltage_ceiling());
+    if (this->set_min_sys_voltage(target)) {
+      const float applied = std::min(target, this->min_sys_voltage_ceiling());
+      ESP_LOGI(TAG, "Minimum system voltage set to %.2f V (%s)", applied,
+               chosen ? "chosen" : (this->lifepo4_ ? "LiFePO4 default" : "charger default"));
+      if (this->min_sys_voltage_number_ != nullptr)
+        this->min_sys_voltage_number_->publish_state(applied);
+    }
   }
 
   // Derive the termination current as C/10 when the pack size is known, or take the one the owner chose.
@@ -525,6 +547,16 @@ bool BQ25798Component::set_min_sys_voltage(float voltage_v) {
   uint8_t code = static_cast<uint8_t>((mv - static_cast<uint16_t>(VSYSMIN_OFFSET_MV)) /
                                       static_cast<uint16_t>(VSYSMIN_STEP_MV));
   return this->modify_u8_(REG00_VSYSMIN, 0x3F, code & 0x3F);
+}
+
+bool BQ25798Component::choose_min_sys_voltage(float voltage_v) {
+  if (!this->set_min_sys_voltage(voltage_v))
+    return false;
+  if (!std::isnan(this->lifepo4_min_sys_v_)) {
+    this->chosen_min_sys_v_ = std::min(voltage_v, this->min_sys_voltage_ceiling());
+    this->min_sys_pref_.save(&this->chosen_min_sys_v_);
+  }
+  return true;
 }
 
 bool BQ25798Component::set_voc_ratio(size_t index) {
