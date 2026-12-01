@@ -306,6 +306,7 @@ class BQ25798Component : public PollingComponent, public i2c::I2CDevice {
   bool set_vindpm(float voltage_v);
   bool set_min_sys_voltage(float voltage_v);
   void set_lifepo4_min_system_voltage(float voltage_v) { lifepo4_min_sys_v_ = voltage_v; }
+  void set_chemistry_name(const std::string &name) { chemistry_id_ = fnv1_hash(name); }
   // A value chosen by the owner (the number entity): applied, and kept in flash when a LiFePO4 default is configured, so
   // that applying the battery settings again does not put the default back.
   bool choose_min_sys_voltage(float voltage_v);
@@ -419,11 +420,12 @@ class BQ25798Component : public PollingComponent, public i2c::I2CDevice {
   uint16_t battery_capacity_{0};
   uint16_t termination_override_ma_{0};  // 0 = automatic (LiFePO4 minimum, otherwise C/10)
   float lifepo4_min_sys_v_{NAN};
-  // The owner's value and the chemistry class it was chosen for: it does not carry over to another chemistry.
+  // The owner's value and the chemistry it was chosen for (a hash of the chemistry name). Changing the chemistry clears it.
   struct ChosenMinSys {
     float voltage_v{NAN};
-    bool lifepo4{false};
+    uint32_t chemistry{0};
   } chosen_min_sys_;
+  uint32_t chemistry_id_{0};
   ESPPreferenceObject min_sys_pref_;
   bool lifepo4_{false};  // LiFePO4 cells terminate at the minimum current so the gauge's taper threshold is reached first
   uint8_t cell_count_{1};
