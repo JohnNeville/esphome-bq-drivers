@@ -105,7 +105,7 @@ does expire.
 MPPT cannot run while the pack is below it. `lifepo4_min_system_voltage: 3.25V` writes that value for a
 LiFePO4 pack, with the other battery settings, and 3.5 V per cell for any other chemistry. A value set from the
 **Minimum System Voltage** number is then kept in flash and used instead until the chemistry is changed, which
-drops it. Without the option the charger's
+drops it. The option needs `chemistry` in the YAML; the config check refuses it without one. Without the option the charger's
 register is left alone. The board's regulator has to start from the value you choose.
 
 **Register check (a diagnostic).** Every 5 s the component reads registers `0x00` to `0x30` in one 49-byte

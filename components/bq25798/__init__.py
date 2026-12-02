@@ -359,6 +359,11 @@ def _validate_min_system_voltage(config):
     default for one cell), so the slider stops there and a larger max_value is refused."""
     ceiling = 3.5 * config[CONF_CELL_COUNT]
     lifepo4 = config.get(CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE)
+    if lifepo4 is not None and CONF_CHEMISTRY not in config:
+        raise cv.Invalid(
+            f"'{CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE}' needs '{CONF_CHEMISTRY}': the driver only knows the pack is LiFePO4 "
+            f"once the chemistry is set, and until then it writes the 3.5 V per cell default"
+        )
     if lifepo4 is not None and lifepo4 > ceiling:
         raise cv.Invalid(
             f"'{CONF_LIFEPO4_MIN_SYSTEM_VOLTAGE}' cannot be above {ceiling} V for {config[CONF_CELL_COUNT]} cell(s)"
