@@ -124,6 +124,7 @@ bq25798:
     name: "Input Current Limit"
   vindpm:
     name: "Input Voltage Limit"
+  lifepo4_min_system_voltage: 3.25V
   min_system_voltage:
     name: "Minimum System Voltage"
 

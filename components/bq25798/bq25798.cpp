@@ -95,6 +95,12 @@ void BQ25798Component::setup() {
     ESP_LOGW(TAG, "Unexpected part number %u in REG48 (0x%02X) - continuing anyway", part_number, part_info);
   }
 
+  if (!std::isnan(this->lifepo4_min_sys_v_)) {
+    this->min_sys_pref_ = global_preferences->make_preference<ChosenMinSys>(fnv1_hash("bq25798_min_sys_v2") ^ this->address_, true);
+    ChosenMinSys saved;
+    if (this->min_sys_pref_.load(&saved))
+      this->chosen_min_sys_ = saved;
+  }
   this->configure_defaults_();
   this->configure_adc_();
   this->publish_control_states_();
@@ -180,6 +186,22 @@ void BQ25798Component::apply_battery_settings_() {
     this->set_charge_current(this->default_charge_current_);
     if (this->charge_current_number_ != nullptr)
       this->charge_current_number_->publish_state(this->default_charge_current_);
+  }
+
+  // The minimum system voltage, only on a board that configures a LiFePO4 value. The owner's own value wins while the
+  // chemistry is the one it was chosen for (changing the chemistry clears it, see configure_battery); otherwise LiFePO4
+  // gets the configured value and every other chemistry the charger's 3.5 V per cell.
+  if (!std::isnan(this->lifepo4_min_sys_v_)) {
+    const bool chosen = !std::isnan(this->chosen_min_sys_.voltage_v) && this->chosen_min_sys_.chemistry == this->chemistry_id_;
+    const float target = chosen ? this->chosen_min_sys_.voltage_v
+                                : (this->lifepo4_ ? this->lifepo4_min_sys_v_ : this->min_sys_voltage_ceiling());
+    if (this->set_min_sys_voltage(target)) {
+      const float applied = std::min(target, this->min_sys_voltage_ceiling());
+      ESP_LOGI(TAG, "Minimum system voltage set to %.2f V (%s)", applied,
+               chosen ? "chosen" : (this->lifepo4_ ? "LiFePO4 default" : "charger default"));
+      if (this->min_sys_voltage_number_ != nullptr)
+        this->min_sys_voltage_number_->publish_state(applied);
+    }
   }
 
   // Derive the termination current as C/10 when the pack size is known, or take the one the owner chose.
@@ -407,6 +429,17 @@ bool BQ25798Component::configure_battery(const std::string &chemistry, int capac
       return false;
     }
     this->lifepo4_ = chemistry == "lifepo4";
+    // A minimum system voltage the owner chose belongs to the chemistry it was chosen for. At boot the same chemistry
+    // is applied again and the choice stays; a different chemistry drops it.
+    const uint32_t id = fnv1_hash(chemistry);
+    if (!std::isnan(this->chosen_min_sys_.voltage_v) && this->chosen_min_sys_.chemistry != id) {
+      ESP_LOGI(TAG, "Chemistry changed: the chosen minimum system voltage %.2f V is dropped",
+               this->chosen_min_sys_.voltage_v);
+      this->chosen_min_sys_ = ChosenMinSys{};
+      if (!std::isnan(this->lifepo4_min_sys_v_))
+        this->min_sys_pref_.save(&this->chosen_min_sys_);
+    }
+    this->chemistry_id_ = id;
     // A cell voltage can only lower the limit, never raise it past what the chemistry allows, because a limit that
     // protects the cell must not be something that can be set too high. A value above the standard is ignored; a lower one is kept.
     if (!std::isnan(cell_voltage)) {
@@ -525,6 +558,17 @@ bool BQ25798Component::set_min_sys_voltage(float voltage_v) {
   uint8_t code = static_cast<uint8_t>((mv - static_cast<uint16_t>(VSYSMIN_OFFSET_MV)) /
                                       static_cast<uint16_t>(VSYSMIN_STEP_MV));
   return this->modify_u8_(REG00_VSYSMIN, 0x3F, code & 0x3F);
+}
+
+bool BQ25798Component::choose_min_sys_voltage(float voltage_v) {
+  if (!this->set_min_sys_voltage(voltage_v))
+    return false;
+  if (!std::isnan(this->lifepo4_min_sys_v_)) {
+    this->chosen_min_sys_.voltage_v = std::min(voltage_v, this->min_sys_voltage_ceiling());
+    this->chosen_min_sys_.chemistry = this->chemistry_id_;
+    this->min_sys_pref_.save(&this->chosen_min_sys_);
+  }
+  return true;
 }
 
 bool BQ25798Component::set_voc_ratio(size_t index) {
